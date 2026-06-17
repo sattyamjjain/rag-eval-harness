@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.tmp
+
+# Generated artifacts (regenerated deterministically by `python run.py`).
+# Input fixtures (kb.json, queries.json, candidate_answers.json) are committed.
+retrieval.json
+automated_scores.json
+llm_review.json
+llm_calls.jsonl
+failure_taxonomy.json
+recommendation.json
+recommendation.md
+review_report.md
