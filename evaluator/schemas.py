@@ -97,3 +97,12 @@ class TaxonomyRecord(BaseModel):
     query_id: str
     variant: str
     tags: list[str]
+
+
+class JudgeDiagnosticRecord(BaseModel):
+    query_id: str
+    variant: str
+    deterministic: dict
+    llm: dict
+    judge_conflict: bool
+    note: str

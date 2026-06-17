@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Optional
+from typing import Any, Optional
 
 import config
 
@@ -35,8 +35,7 @@ def call_judge(
     No sampling params are sent (removed on Opus 4.8). Reproducibility of the
     pipeline comes from caching this validated output, not from the call itself.
     """
-    started = time.time()
-    resp = client.messages.create(
+    kwargs: dict[str, Any] = dict(
         model=config.LLM_MODEL,
         max_tokens=config.LLM_MAX_TOKENS,
         system=system,
@@ -50,6 +49,10 @@ def call_judge(
         ],
         tool_choice={"type": "tool", "name": "submit_review"},
     )
+    if config.LLM_TEMPERATURE is not None:  # only models that support it (not Opus 4.8)
+        kwargs["temperature"] = config.LLM_TEMPERATURE
+    started = time.time()
+    resp = client.messages.create(**kwargs)
     latency_ms = int((time.time() - started) * 1000)
     data: Optional[dict] = None
     for block in resp.content:
@@ -58,6 +61,7 @@ def call_judge(
             break
     meta = {
         "model": config.LLM_MODEL,
+        "params": {"max_tokens": config.LLM_MAX_TOKENS, "temperature": config.LLM_TEMPERATURE},
         "latency_ms": latency_ms,
         "stop_reason": getattr(resp, "stop_reason", None),
         "usage": {

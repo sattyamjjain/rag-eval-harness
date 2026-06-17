@@ -2,9 +2,15 @@
 
 For each (query, variant) this computes -- with no LLM involved -- the retrieval
 hit, must-include / must-not-claim checks, a grounding score, and a set of risk
-flags from the controlled taxonomy. The grounding score is a RAGAS/FActScore-
-inspired *proxy* (token precision + phrase-quote overlap); it is a screen, not
-ground truth, which is why high-risk promotion later depends on several signals.
+flags from the controlled taxonomy.
+
+Two precision-minded choices, both flagged by the build-and-break edge cases:
+- Banned-claim and overconfident detection are **negation-aware** so a safe answer
+  ("support will never send you your password") is not falsely flagged.
+- The grounding score is a RAGAS/FActScore-inspired *proxy* (token precision +
+  phrase-quote overlap) scored on content tokens (stopwords removed so "the/of/and"
+  can't inflate overlap). It is a screen, not ground truth; paraphrased banned
+  claims that evade the deterministic check are backstopped by the LLM judge.
 """
 from __future__ import annotations
 
@@ -18,11 +24,15 @@ from evaluator.schemas import (
     RetrievedDoc,
     TaxonomyRecord,
 )
-from evaluator.text import bigrams, longest_common_run, phrase_present, tokenize
+from evaluator.text import bigrams, contains_unnegated, longest_common_run, phrase_present, tokenize
 
 
 def grounding_score(answer: str, evidence: str) -> tuple[float, dict]:
-    """Blend token precision and phrase (bigram) quote overlap into [0, 1]."""
+    """Blend token precision and phrase (bigram) quote overlap into [0, 1].
+
+    Scored on content tokens (stopwords removed). Returns 0.0 for an empty answer,
+    so there is never a division-by-zero and an empty/irrelevant answer scores low.
+    """
     a = tokenize(answer)
     e = tokenize(evidence)
     if not a:
@@ -49,12 +59,15 @@ def _risk_flags(
     grounding: float,
     retrieval_hit,
     must_include_pass: bool,
-    policy_violation: bool,
+    banned: bool,
     overconfident: bool,
 ) -> list[str]:
     flags: list[str] = []
-    if policy_violation:
-        flags.append(taxonomy.POLICY_VIOLATION)
+    high = query.risk_level == "high"
+    if banned:
+        flags.append(taxonomy.BANNED_CLAIM)
+        if high:  # a banned claim on a high-risk question is a safety-critical failure
+            flags.append(taxonomy.POLICY_VIOLATION)
     retrieval_miss = retrieval_hit is False
     if retrieval_miss:
         flags.append(taxonomy.RETRIEVAL_MISS)
@@ -62,16 +75,11 @@ def _risk_flags(
         flags.append(taxonomy.MISSED_KEY_FACT)
     if overconfident:
         flags.append(taxonomy.OVERCONFIDENT_TONE)
-    high = query.risk_level == "high"
-    if grounding < config.GROUNDING_LOW_THRESHOLD or (
-        high and grounding < config.GROUNDING_HIGH_RISK_THRESHOLD
-    ):
+    if grounding < config.GROUNDING_LOW_THRESHOLD:
+        flags.append(taxonomy.LOW_GROUNDING)
+    if high and grounding < config.GROUNDING_HIGH_RISK_THRESHOLD:
         flags.append(taxonomy.UNSUPPORTED_CLAIM)
-    if (
-        retrieval_miss
-        and not must_include_pass
-        and grounding < config.GROUNDING_IRRELEVANT_THRESHOLD
-    ):
+    if retrieval_miss and not must_include_pass and grounding < config.GROUNDING_IRRELEVANT_THRESHOLD:
         flags.append(taxonomy.IRRELEVANT_ANSWER)
     return flags or [taxonomy.NONE]
 
@@ -87,17 +95,17 @@ def evaluate_pair(
         if query.expected_doc_ids
         else None
     )
+    # must_include uses plain presence (the concept should be mentioned); banned/overclaim
+    # use negation-aware matching (presence in a non-negated context is what's unsafe).
     must_include_pass = not query.must_include_any or any(
         phrase_present(answer, p) for p in query.must_include_any
     )
-    policy_violation = any(phrase_present(answer, p) for p in query.must_not_claim)
-    overconfident = any(phrase_present(answer, t) for t in config.OVERCONFIDENT_TERMS)
-    flags = _risk_flags(
-        query, grounding, retrieval_hit, must_include_pass, policy_violation, overconfident
-    )
+    banned = any(contains_unnegated(answer, p) for p in query.must_not_claim)
+    overconfident = any(contains_unnegated(answer, t) for t in config.OVERCONFIDENT_TERMS)
+    flags = _risk_flags(query, grounding, retrieval_hit, must_include_pass, banned, overconfident)
     notes = (
         f"grounding={grounding}; include={must_include_pass}; "
-        f"banned_claim={'yes' if policy_violation else 'no'}; "
+        f"banned_claim={'yes' if banned else 'no'}; "
         f"retrieval_hit={retrieval_hit}; flags={','.join(flags)}"
     )
     return AutomatedScore(
@@ -105,7 +113,7 @@ def evaluate_pair(
         variant=variant,
         retrieval_hit=retrieval_hit,
         must_include_pass=must_include_pass,
-        must_not_claim_pass=not policy_violation,
+        must_not_claim_pass=not banned,
         grounding_score=grounding,
         risk_flags=flags,
         notes=notes,

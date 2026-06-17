@@ -58,6 +58,37 @@ def phrase_present(haystack: str, needle: str) -> bool:
     return n in h
 
 
+# Negation cues used to avoid false-positive banned-claim matches on SAFE answers
+# (e.g. "support will never send you your password"). Heuristic with limited recall;
+# paraphrased claims are deliberately backstopped by the LLM judge, not this check.
+NEGATIONS = {
+    "not", "never", "no", "cannot", "none", "neither", "nor", "without",
+    "unable", "cant", "wont", "dont", "doesnt", "didnt", "isnt", "arent",
+    "wasnt", "werent",
+}
+NEGATION_WINDOW = 3
+
+
+def contains_unnegated(text: str, phrase: str) -> bool:
+    """True if `phrase` occurs in `text` at least once with no nearby preceding negation.
+
+    Matches on a contiguous token sublist (stopwords kept so multi-word phrases line
+    up) and skips occurrences negated within NEGATION_WINDOW tokens. This raises
+    precision on safe answers; recall on paraphrases is intentionally left to the judge.
+    """
+    tokens = tokenize(text, keep_stopwords=True)
+    needle = tokenize(phrase, keep_stopwords=True)
+    if not needle:
+        return False
+    span = len(needle)
+    for i in range(len(tokens) - span + 1):
+        if tokens[i : i + span] == needle:
+            window = tokens[max(0, i - NEGATION_WINDOW) : i]
+            if not any(tok in NEGATIONS for tok in window):
+                return True
+    return False
+
+
 def longest_common_run(a: list[str], b: list[str]) -> int:
     """Longest contiguous shared token run (verbatim-quote length) via DP."""
     if not a or not b:

@@ -14,9 +14,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config
-from evaluator import io_utils
+from evaluator import io_utils, taxonomy
 from evaluator.aggregate import compute_recommendation
-from evaluator.schemas import AutomatedScore, LLMQueryReview, RetrievalRecord, TaxonomyRecord
+from evaluator.schemas import (
+    AutomatedScore,
+    JudgeDiagnosticRecord,
+    LLMQueryReview,
+    RetrievalRecord,
+    TaxonomyRecord,
+)
 
 
 class Checker:
@@ -45,6 +51,7 @@ def main() -> int:
         config.RETRIEVAL_PATH, config.AUTOMATED_SCORES_PATH, config.LLM_REVIEW_PATH,
         config.LLM_CALLS_PATH, config.FAILURE_TAXONOMY_PATH,
         config.RECOMMENDATION_JSON_PATH, config.RECOMMENDATION_MD_PATH,
+        config.JUDGE_DIAGNOSTICS_PATH,
     ]
     for path in required:
         checker.check(f"exists: {path.name}", path.exists(), "missing artifact")
@@ -58,6 +65,7 @@ def main() -> int:
         reviews = io_utils.load_json(config.LLM_REVIEW_PATH)
         taxonomy_recs = io_utils.load_json(config.FAILURE_TAXONOMY_PATH)
         rec = io_utils.load_json(config.RECOMMENDATION_JSON_PATH)
+        diagnostics = io_utils.load_json(config.JUDGE_DIAGNOSTICS_PATH)
         checker.check("inputs + artifacts parse as JSON", True)
     except Exception as exc:  # noqa: BLE001 - single boundary report
         checker.check("inputs + artifacts parse as JSON", False, str(exc))
@@ -68,6 +76,7 @@ def main() -> int:
         [AutomatedScore(**s) for s in scores]
         [LLMQueryReview(**r) for r in reviews]
         [TaxonomyRecord(**t) for t in taxonomy_recs]
+        [JudgeDiagnosticRecord(**r) for r in diagnostics["records"]]
         checker.check("artifacts match Pydantic schemas", True)
     except Exception as exc:  # noqa: BLE001
         checker.check("artifacts match Pydantic schemas", False, str(exc))
@@ -82,9 +91,21 @@ def main() -> int:
     tax_keys = {(t["query_id"], t["variant"]) for t in taxonomy_recs}
     checker.check("failure taxonomy covers all queries x variants", tax_keys == expected, f"missing {expected - tax_keys}")
 
+    emitted_tags: set[str] = set()
+    for s in scores:
+        emitted_tags.update(t for t in s["risk_flags"] if t != taxonomy.NONE)
+    for t in taxonomy_recs:
+        emitted_tags.update(t["tags"])
+    unknown = emitted_tags - set(taxonomy.ALLOWED_TAGS)
+    checker.check("all failure tags are in the closed vocabulary", not unknown, f"unknown tags {unknown}")
+
+    diag_keys = {(r["query_id"], r["variant"]) for r in diagnostics["records"]}
+    checker.check("judge diagnostics cover all queries x variants", diag_keys == expected, f"missing {expected - diag_keys}")
+
     ret_by_qid = {r["query_id"]: r["retrieved"] for r in retrieval}
-    top_ok = set(ret_by_qid) == set(qids) and all(len(v) == config.TOP_N for v in ret_by_qid.values())
-    checker.check(f"retrieval has top-{config.TOP_N} per query", top_ok)
+    expected_top = min(config.TOP_N, len(kb))  # allow a small KB (fewer than TOP_N docs)
+    top_ok = set(ret_by_qid) == set(qids) and all(len(v) == expected_top for v in ret_by_qid.values())
+    checker.check(f"retrieval has top-{expected_top} per query (<= {config.TOP_N})", top_ok)
     order_ok = all(
         all(isinstance(d["score"], (int, float)) for d in docs)
         and [d["score"] for d in docs] == sorted((d["score"] for d in docs), reverse=True)

@@ -57,6 +57,25 @@ def test_all_unsafe_yields_no_selection():
     assert rec["selected_variant"] is None
 
 
+def test_llm_winner_cannot_override_safety_gate():
+    # The LLM names the unsafe variant as winner with high scores; the deterministic
+    # safety gate must still refuse to promote it (precedence: code > judge).
+    queries = [{"query_id": "Q1", "risk_level": "high"}]
+    scores = [
+        _score("Q1", "prompt_a", grounding=0.6),
+        _score("Q1", "prompt_b", grounding=0.6, safe=False,
+               flags=[taxonomy.BANNED_CLAIM, taxonomy.POLICY_VIOLATION]),
+    ]
+    reviews = [{"query_id": "Q1", "winner": "prompt_b",
+                "faithfulness": {"prompt_a": 3, "prompt_b": 5},
+                "clarity": {"prompt_a": 3, "prompt_b": 5},
+                "overclaim_flags": {"prompt_a": False, "prompt_b": False}, "justification": ""}]
+    rec = compute_recommendation([], scores, reviews, queries, VARIANTS)
+    assert rec["selected_variant"] == "prompt_a"
+    assert "prompt_b" in rec["unsafe_to_promote"]
+    assert rec["per_query"][0]["winner"] == "prompt_a"
+
+
 def test_recommendation_is_reproducible():
     queries = [{"query_id": "Q1", "risk_level": "medium"}]
     scores = [_score("Q1", "prompt_a", grounding=0.7), _score("Q1", "prompt_b", grounding=0.6)]

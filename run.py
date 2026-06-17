@@ -20,6 +20,7 @@ import config
 from evaluator import io_utils
 from evaluator.aggregate import compute_recommendation
 from evaluator.checks import run_checks
+from evaluator.diagnostics import compute_diagnostics
 from evaluator.llm_review import run_llm_review
 from evaluator.report import render_recommendation_md, render_review_report_md
 from evaluator.retrieval import build_retriever, run_retrieval
@@ -70,6 +71,10 @@ def main() -> int:
     rec = compute_recommendation(retrieval_d, scores_d, reviews, queries_d, variants)
     io_utils.save_json(config.RECOMMENDATION_JSON_PATH, rec)
     _write_text(config.RECOMMENDATION_MD_PATH, render_recommendation_md(rec))
+
+    # Judge diagnostics: deterministic-vs-LLM conflicts (reproducible; advisory only)
+    diagnostics = compute_diagnostics(scores_d, reviews)
+    io_utils.save_json(config.JUDGE_DIAGNOSTICS_PATH, diagnostics)
 
     # Stage 8 -- explainability report
     _write_text(

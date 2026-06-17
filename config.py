@@ -25,6 +25,7 @@ FAILURE_TAXONOMY_PATH = BASE_DIR / "failure_taxonomy.json"
 RECOMMENDATION_JSON_PATH = BASE_DIR / "recommendation.json"
 RECOMMENDATION_MD_PATH = BASE_DIR / "recommendation.md"
 REVIEW_REPORT_PATH = BASE_DIR / "review_report.md"
+JUDGE_DIAGNOSTICS_PATH = BASE_DIR / "judge_diagnostics.json"
 
 # --- Retrieval ---
 RETRIEVER = os.getenv("EVAL_RETRIEVER", "bm25")  # "bm25" | "hybrid"
@@ -59,6 +60,11 @@ RISK_WEIGHTS = {"low": 1, "medium": 2, "high": 3}
 # --- LLM judge ---
 LLM_MODEL = os.getenv("EVAL_LLM_MODEL", "claude-opus-4-8")
 LLM_MAX_TOKENS = 4096
+# Judge sampling temperature. Opus 4.8 removed sampling knobs, so we omit it by
+# default (None). For providers/models that support it, set EVAL_LLM_TEMPERATURE=0
+# for the most deterministic judging.
+_temp = os.getenv("EVAL_LLM_TEMPERATURE")
+LLM_TEMPERATURE = float(_temp) if _temp not in (None, "") else None
 # 0 = strictly one batched LLM call (per the brief). If >0, invalid records may be
 # re-requested up to N extra times before falling back to the deterministic stub.
 LLM_MAX_REPAIR_RETRIES = int(os.getenv("EVAL_LLM_REPAIR_RETRIES", "0"))
