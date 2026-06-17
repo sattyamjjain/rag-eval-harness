@@ -100,8 +100,9 @@ Built for the "build-and-break" fixture swap (full map in `CHECKLIST.md`):
 - **Precedence** — the LLM winner is **advisory**; the deterministic safety gate in `aggregate.py`
   overrides it. A banned/ungrounded answer on a high-risk query can never be promoted.
 - **Failure path** — invalid output → configurable repair retry (`EVAL_LLM_REPAIR_RETRIES`,
-  default 0 = strictly one call) → schema-valid deterministic stub. Every call is logged to
-  `llm_calls.jsonl` (model, params, prompt, raw response, timestamp, validity; key never logged).
+  default 0 = strictly one call) → schema-valid deterministic stub. Any API/network/SDK error
+  during the live call also degrades to the same stub (logged, never a crash). Every call is logged
+  to `llm_calls.jsonl` (model, params, prompt, raw response, timestamp, validity; key never logged).
 - **Judge-conflict detection** — `judge_diagnostics.json` flags rows where the rules and the judge
   disagree (e.g. rules saw a banned claim but the judge didn't) — the rows a human should review.
 

@@ -305,10 +305,22 @@ def run_llm_review(
         )
         return reviews
 
-    user, maps, labels = _build_user_prompt(
-        queries, answers_by_qid, retrieved_by_qid, score_index, variants
-    )
-    reviews = _judge_with_retry(
-        client, user, _tool_schema(labels), maps, queries, variants, score_index
-    )
-    return [reviews[q.query_id] for q in queries]
+    try:
+        user, maps, labels = _build_user_prompt(
+            queries, answers_by_qid, retrieved_by_qid, score_index, variants
+        )
+        reviews = _judge_with_retry(
+            client, user, _tool_schema(labels), maps, queries, variants, score_index
+        )
+        return [reviews[q.query_id] for q in queries]
+    except Exception as exc:  # noqa: BLE001 - any API/network/SDK error degrades gracefully
+        fallback = [_stub_review(q, variants, score_index) for q in queries]
+        _log_call(
+            "stub-fallback",
+            None,
+            fallback,
+            {"reason": f"llm call failed: {type(exc).__name__}: {str(exc)[:200]}"},
+            True,
+            0,
+        )
+        return fallback

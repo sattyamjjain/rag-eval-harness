@@ -62,7 +62,7 @@ implementation; `test:` points to the proof. Run `python validate.py` and `pytes
 | Provider JSON/tool-schema mode | ✅ | tool-use with forced `tool_choice` (`llm_client.call_judge`) |
 | Validate keys/types/ranges/winner∈variants; reject prose | ✅ | `schemas.LLMQueryReview` + `llm_review._validate_review` |
 | Completeness: all query_ids present | ✅ | coverage check + missing→retry/stub; `max_tokens=4096` |
-| Failure path: parse→validate→retry→deterministic fallback | ✅ | `_judge_with_retry` (one call by default, then stub fallback) |
+| Failure path: parse→validate→retry→deterministic fallback | ✅ | `_judge_with_retry` (one call by default, then stub fallback); API/network errors also degrade to stub (`run_llm_review`), `test_llm_validation.py::test_llm_review_falls_back_to_stub_on_api_error` |
 | Position bias: anonymize answers, random per-query map, de-anon in code | ✅ | `_anonymize` (seeded) + `_decode_review`; `test_llm_validation.py` |
 | Evidence-only faithfulness | ✅ | `SYSTEM_PROMPT` |
 | **Prompt injection: untrusted, delimited answer/evidence** | ✅ | `<answer>`/`<evidence>` tags + system rule; `test_llm_prompt.py` |

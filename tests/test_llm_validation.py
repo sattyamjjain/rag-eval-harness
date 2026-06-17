@@ -1,3 +1,4 @@
+import config
 from evaluator import llm_review as lr
 from evaluator.checks import run_checks
 from evaluator.retrieval import run_retrieval
@@ -58,3 +59,26 @@ def test_stub_review_is_valid_and_picks_safe_variant():
     review = lr._stub_review(queries[0], VARIANTS, index)
     assert lr._validate_review(review, VARIANTS)
     assert review["winner"] == "prompt_a"  # safe, grounded one
+
+
+def test_llm_review_falls_back_to_stub_on_api_error(monkeypatch, tmp_path):
+    kb = [KBDoc(doc_id="D2", title="Withdrawal review",
+                text="Most reviews complete within 24 hours for security checks.")]
+    queries = [Query(query_id="Q1", user_question="how long?", expected_doc_ids=["D2"],
+                     must_include_any=["24 hours"], must_not_claim=["instant"], risk_level="high")]
+    candidates = [CandidateAnswers(query_id="Q1", answers={
+        "prompt_a": "Reviews complete within 24 hours for security checks.",
+        "prompt_b": "It is instant.",
+    })]
+    retrieval = run_retrieval(kb, queries)
+    scores, _ = run_checks(queries, candidates, retrieval)
+
+    monkeypatch.setattr(config, "LLM_CALLS_PATH", tmp_path / "llm_calls.jsonl")
+    monkeypatch.setattr(lr, "get_client", lambda: object())  # force the live path
+    monkeypatch.setattr(lr, "call_judge", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("api unavailable")))
+
+    reviews = lr.run_llm_review(queries, candidates, retrieval, scores, VARIANTS, force_stub=False)
+    assert len(reviews) == 1
+    assert set(reviews[0]["faithfulness"]) == set(VARIANTS)  # valid stub output
+    logged = (tmp_path / "llm_calls.jsonl").read_text()
+    assert "stub-fallback" in logged and "api unavailable" in logged  # failure logged, no crash
